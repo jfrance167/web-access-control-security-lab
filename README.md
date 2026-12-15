@@ -15,6 +15,8 @@ The scenarios align with OWASP A01: Broken Access Control and CWE-284, CWE-639, 
 
 ## Run the experiment
 
+Keep the report separate from the scenario file. The CLI returns status 2 for input aliases and failed writes.
+
 ```bash
 python access_control_lab.py samples/access-control-scenarios.json \
   --output reports/access-control-results.md \

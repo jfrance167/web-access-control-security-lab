@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import stat
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Mapping, Sequence
+from typing import Iterable, Mapping, Sequence
 
 
 ALLOWED_ACTIONS = {"read", "update", "delete", "export", "list_users"}
@@ -298,6 +300,22 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _write_report(path: Path, content: str, inputs: Iterable[Path]) -> None:
+    """Check the opened destination before truncation, including hard-link aliases."""
+    protected = [source.stat() for source in inputs]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(
+        path, "w", encoding="utf-8",
+        opener=lambda name, flags: os.open(name, flags & ~os.O_TRUNC),
+    ) as stream:
+        info = os.fstat(stream.fileno())
+        if any(os.path.samestat(info, source) for source in protected):
+            raise ValueError("report must not overwrite an input file")
+        if stat.S_ISREG(info.st_mode):
+            stream.truncate(0)
+        stream.write(content)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
@@ -307,8 +325,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     results = run_lab(scenarios, build_lab_state())
     if args.output:
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(render_markdown(results, args.scenarios.name), encoding="utf-8")
+        try:
+            _write_report(args.output, render_markdown(results, args.scenarios.name), (args.scenarios,))
+        except (OSError, ValueError) as exc:
+            print(f"error: {exc}")
+            return 2
     if args.format == "json":
         print(json.dumps([asdict(result) for result in results], indent=2, sort_keys=True))
     else:
